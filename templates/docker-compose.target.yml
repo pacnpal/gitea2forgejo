@@ -9,9 +9,17 @@
 #      The DB must remain empty for `gitea2forgejo restore` to import into.
 #   4. `docker compose -f docker-compose.target.yml stop forgejo`
 #      — leave stopped until restore completes.
-#   5. From the migration host:
-#      gitea2forgejo init --target-ssh root@<docker-host> \
-#                         --target-container forgejo --target-url https://...
+#   5. On the Docker host, with the same Compose file and project options:
+#      docker compose -f docker-compose.target.yml ps --all --format '{{.Name}}' forgejo
+#      Continue only if exactly one name is printed. Use that exact name,
+#      not the service name forgejo. Leave the container stopped.
+#   6. From the migration host (replace the example values):
+#      gitea2forgejo init \
+#        --source-url https://gitea.example.com --source-ssh root@gitea-host.example.com \
+#        --target-url https://forgejo.example.com --target-ssh root@docker-host.example.com \
+#        --target-container 'YOUR_COMPOSE_CONTAINER_NAME'
+#      Check the generated config against the actual mounts and app.ini
+#      before restoring; init can emit a config even when a probe fails.
 #
 # DESIGN NOTES
 #   * Bind mounts use IDENTICAL host/container paths so the gitea2forgejo
@@ -94,6 +102,6 @@ volumes:
 #     dialect: postgres
 #     dsn: env:TARGET_DB_DSN
 #   docker:
-#     container: forgejo
+#     container: YOUR_COMPOSE_CONTAINER_NAME  # use the exact name from step 5
 #     user: git
 #     binary: docker

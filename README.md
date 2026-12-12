@@ -609,6 +609,19 @@ docker compose up -d forgejo            # starts, creates schema — DO NOT visi
 docker compose stop forgejo             # leave stopped until restore completes
 ```
 
+On the target Docker host, from the same Compose project directory (and
+with the same file and project options if you set them), find the stopped
+container's exact name:
+
+```sh
+docker compose ps --all --format '{{.Name}}' forgejo
+```
+
+Continue only if exactly one name is printed. Use it for
+`gitea2forgejo init --target-container` and for `target.docker.container`
+below. The Compose service is named `forgejo`, but Compose generates the
+Docker container name. Keep it stopped until restore completes.
+
 The compose file uses **identical host and container paths**
 (`/srv/forgejo/data` → `/srv/forgejo/data`) so `remote_work_dir` works
 with no path translation; match it in `config.yaml`:
@@ -620,7 +633,7 @@ target:
   custom_dir: /srv/forgejo/custom
   remote_work_dir: /srv/forgejo/data/migration
   docker:
-    container: forgejo
+    container: YOUR_COMPOSE_CONTAINER_NAME
     user: git
 ```
 
