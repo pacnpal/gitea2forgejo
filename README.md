@@ -93,7 +93,7 @@ The installer script:
   - **openSUSE**: `zypper` → `rsync openssh sqlite3 postgresql mariadb-client zstd`
   - **macOS**: `brew` → `postgresql mysql-client zstd` (rsync/ssh/sqlite preinstalled)
   - **Windows**: `winget` → `OpenSSH, Git, PostgreSQL, SQLite, zstd` (for full `dump`/`restore` flows, WSL2 is recommended)
-- Resolves the latest release tag via GitHub's `/releases/latest` redirect
+- Uses `VERSION` if set; otherwise resolves GitHub's designated Latest release
 - Downloads the matching binary
 - On Linux: installs to `/usr/local/bin/gitea2forgejo` (prompts for `sudo` if the directory isn't writable)
 - On macOS: clears `com.apple.quarantine` and applies an ad-hoc `codesign` so Gatekeeper doesn't block the first run
@@ -103,8 +103,17 @@ The installer script:
 **Environment variable overrides** (same on both platforms):
 
 - `INSTALL_DIR` — override the target directory
-- `VERSION` — pin a specific release tag (`VERSION=v0.2.9 curl ... | bash`)
+- `VERSION` — pin a specific release tag (see the Linux/macOS example below)
 - `SKIP_DEPS` — set to `1` to skip the dependency install step
+
+To pin a Linux/macOS install, use the same tag for the installer and binary.
+Change `VERSION` to the release you want:
+
+```sh
+VERSION=v0.2.26
+curl -fsSL "https://raw.githubusercontent.com/pacnpal/gitea2forgejo/${VERSION}/install.sh" -o install.sh &&
+  VERSION="$VERSION" bash ./install.sh
+```
 
 **To update later:** just run `gitea2forgejo update`, or re-run the installer — both are idempotent.
 
@@ -196,25 +205,18 @@ system-wide and is stronger than you want.
 go install github.com/slsa-framework/slsa-verifier/v2/cli/slsa-verifier@latest
 
 PLATFORM=linux-amd64
+VERSION=v0.2.26  # Use the tag you plan to install.
+ASSET="gitea2forgejo-$PLATFORM"
+RELEASE="https://github.com/pacnpal/gitea2forgejo/releases/download/$VERSION"
 
-# Fetch binary + its provenance from the latest release.
-curl -L -o gitea2forgejo-$PLATFORM \
-  https://github.com/pacnpal/gitea2forgejo/releases/latest/download/gitea2forgejo-$PLATFORM
-curl -L -o gitea2forgejo-$PLATFORM.intoto.jsonl \
-  https://github.com/pacnpal/gitea2forgejo/releases/latest/download/gitea2forgejo-$PLATFORM.intoto.jsonl
-
-# slsa-verifier needs the exact tag to cross-check against; resolve it from
-# the release API in one step.
-VERSION=$(gh release view --repo pacnpal/gitea2forgejo --json tagName --jq .tagName)
-# Or without gh:
-# VERSION=$(curl -sI https://github.com/pacnpal/gitea2forgejo/releases/latest | \
-#   awk -F/ '/^location:/ {print $NF}' | tr -d '\r')
-
-slsa-verifier verify-artifact \
-  --provenance-path gitea2forgejo-$PLATFORM.intoto.jsonl \
-  --source-uri github.com/pacnpal/gitea2forgejo \
-  --source-tag $VERSION \
-  gitea2forgejo-$PLATFORM
+# Use the same release for the binary, provenance, and verifier.
+curl -fsSL -o "$ASSET" "$RELEASE/$ASSET" &&
+  curl -fsSL -o "$ASSET.intoto.jsonl" "$RELEASE/$ASSET.intoto.jsonl" &&
+  slsa-verifier verify-artifact \
+    --provenance-path "$ASSET.intoto.jsonl" \
+    --source-uri github.com/pacnpal/gitea2forgejo \
+    --source-tag "$VERSION" \
+    "$ASSET"
 ```
 
 ### `go install`
