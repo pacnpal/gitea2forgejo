@@ -689,23 +689,54 @@ you don't want on your downtime critical path.
 
 2. **Create a `forgejo` system user**:
    ```sh
-   sudo useradd --system --home /var/lib/forgejo --shell /bin/bash forgejo
+   sudo useradd --system --user-group --home /var/lib/forgejo --shell /bin/bash forgejo
    sudo mkdir -p /var/lib/forgejo /etc/forgejo /var/log/forgejo
    sudo chown forgejo: /var/lib/forgejo /var/log/forgejo
    sudo chmod 750 /etc/forgejo && sudo chown root:forgejo /etc/forgejo
    ```
 
-3. **Install the Forgejo v15 binary** and systemd unit:
+3. **Install the Forgejo v15 binary** and systemd unit. Choose a tag from
+   the [Forgejo 15.x LTS release list](https://forgejo.org/releases/15.x/).
+   This example uses Linux amd64 and the [official Forgejo signing key](https://forgejo.org/download/#verify-gpg-signature).
+   For other architectures, use the corresponding asset from the same release.
    ```sh
-   # see https://forgejo.org/download/ for the current LTS URL
-   VER=v15.0.0
-   sudo curl -L -o /usr/local/bin/forgejo \
-     https://codeberg.org/forgejo/forgejo/releases/download/$VER/forgejo-15.0.0-linux-amd64
-   sudo chmod +x /usr/local/bin/forgejo
+   (
+     set -eu
+     VER=v15.0.13
+     ASSET="forgejo-${VER#v}-linux-amd64"
+     REPO=https://codeberg.org/forgejo/forgejo
+     BASE="$REPO/releases/download/$VER"
+     KEY=EB114F5E6C0DC2BCDD183550A4B61A2DC5923710
+     tmp=$(mktemp -d)
+     trap 'rm -rf -- "$tmp"' EXIT
+     cd "$tmp"
+     mkdir -m 700 gnupg
+     export GNUPGHOME="$tmp/gnupg"
 
-   sudo curl -o /etc/systemd/system/forgejo.service \
-     https://codeberg.org/forgejo/forgejo/raw/branch/forgejo/contrib/systemd/forgejo.service
-   sudo systemctl daemon-reload
+     curl -fsSL -o "$ASSET" "$BASE/$ASSET"
+     curl -fsSL -o "$ASSET.asc" "$BASE/$ASSET.asc"
+     curl -fsSL -o signing-key.asc "https://keys.openpgp.org/vks/v1/by-fingerprint/$KEY"
+     # Inspect only primary fingerprints; GPG may sign with a subkey.
+     gpg --batch --with-colons --show-keys signing-key.asc > signing-key.txt
+     test "$(awk -F: '$1 == "pub" { first=1 } $1 == "fpr" && first { print $10; first=0 }' signing-key.txt)" = "$KEY"
+     gpg --batch --import-options import-export --import signing-key.asc > "$tmp/forgejo-signers.gpg"
+     gpg --batch --no-default-keyring --keyring "$tmp/forgejo-signers.gpg" \
+       --verify "$ASSET.asc" "$ASSET"
+
+     # The upstream unit defaults to git; use the account created above.
+     curl -fsSL -o upstream.service "$REPO/raw/tag/$VER/contrib/systemd/forgejo.service"
+     sed -e 's/^User=git$/User=forgejo/' \
+         -e 's/^Group=git$/Group=forgejo/' \
+         -e 's|^Environment=USER=git HOME=/home/git |Environment=USER=forgejo HOME=/var/lib/forgejo |' \
+         upstream.service > forgejo.service
+     grep -qx 'User=forgejo' forgejo.service
+     grep -qx 'Group=forgejo' forgejo.service
+     grep -qx 'Environment=USER=forgejo HOME=/var/lib/forgejo FORGEJO_WORK_DIR=/var/lib/forgejo' forgejo.service
+
+     sudo install -m 0755 "$ASSET" /usr/local/bin/forgejo
+     sudo install -m 0644 forgejo.service /etc/systemd/system/forgejo.service
+     sudo systemctl daemon-reload
+   )
    ```
 
 4. **Provision the target DB.** Empty schema, dedicated user.
